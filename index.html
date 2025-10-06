@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cây Hoa Dân Chủ</title>
+  <style>
+    body {
+    background-image: url('background.jpg');
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+    background-attachment: fixed;
+}
+    body {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      margin: 0;
+      background-color: #f0f0f0;
+      font-family: Arial, sans-serif;
+    }
+    #gameContainer {
+      position: relative;
+      width: 1200px;
+      height: 1200px;
+    }
+    canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      border: 1px solid #ccc;
+    }
+    #title {
+      position: absolute;
+      top: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 48px;
+      font-weight: bold;
+      color: #2c3e50;
+      text-shadow: 2px 2px 4px rgba(0,0,0,0.2);
+      font-family: 'Arial', sans-serif;
+    }
+    #questionBox {
+      position: absolute;
+      bottom: 50px;
+      left: 50%;
+      transform: translateX(-50%);
+      background-color: rgba(184, 218, 237, 0.9);
+      padding: 20px;
+      border-radius: 10px;
+      box-shadow: 0 0 10px rgba(0,0,0,0.3);
+      width: 80%;
+      max-width: 800px;
+      text-align: center;
+      display: none;
+    }
+    .answer-button {
+      margin: 10px;
+      padding: 8px 16px;
+      border: none;
+      border-radius: 5px;
+      background-color: #420bba;
+      color: rgb(255, 255, 255);
+      cursor: pointer;
+      font-size: 16px;
+    }
+    .answer-button:hover {
+      background-color: #45a049;
+    }
+    #score {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      background-color: rgb(241, 250, 251);
+      padding: 10px;
+      border-radius: 5px;
+      box-shadow: 0 0 5px rgba(0,0,0,0.2);
+    }
+    #audioControl {
+      position: fixed;
+      top: 20px;
+      left: 20px;
+      width: 40px;
+      height: 40px;
+      background-color: white;
+      border-radius: 50%;
+      cursor: pointer;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      z-index: 1000;
+      transition: transform 0.2s ease;
+    }
+    #audioControl:hover {
+      transform: scale(1.1);
+    }
+    .speaker-icon {
+      width: 24px;
+      height: 24px;
+      fill: #333;
+      transition: fill 0.3s ease;
+    }
+    .muted .speaker-icon {
+      fill: #999;
+    }
+  </style>
+</head>
+<body>
+  <div id="audioControl" class="muted">
+    <svg class="speaker-icon" viewBox="0 0 24 24">
+      <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/>
+    </svg>
+  </div>
+
+  <div id="score">Điểm: <span id="scoreValue">0</span></div>
+
+  <div id="gameContainer">
+    <div id="title">CÂY HOA DÂN CHỦ</div>
+    <canvas id="treeCanvas" width="1200" height="1200"></canvas>
+    <div id="questionBox">
+      <h2 id="question"></h2>
+      <div id="answers"></div>
+    </div>
+  </div>
+
+  <audio id="backgroundAudio" src="background.mp3" loop></audio>
+  <audio id="congratsAudio" src="chuc mung.mp3"></audio>
+  <audio id="sadAudio" src="nhac buon.mp3"></audio>
+
+  <script>
+    const canvas = document.getElementById('treeCanvas');
+    const ctx = canvas.getContext('2d');
+    const questionBox = document.getElementById('questionBox');
+    const questionElement = document.getElementById('question');
+    const answersElement = document.getElementById('answers');
+    const scoreElement = document.getElementById('scoreValue');
+    const audioControl = document.getElementById('audioControl');
+    const audio = document.getElementById('backgroundAudio');
+
+    // Game state
+    let score = 0;
+    let currentFlowerIndex = null;
+    let selectedFlowers = new Map(); // Changed to Map to store state
+    let isPlaying = false;
+    let completedTransitions = new Set();
+    let claimedRewards = new Set();
+
+    document.body.addEventListener('click', () => {
+    
+    congratsAudio.play().catch(err => {
+        console.log("Đang chờ tương tác ban đầu để phát nhạc.");
+    });
+}, { once: true }); // Chỉ chạy một lần
+
+
+    // Audio setup
+    audio.volume = 0.5;
+    audioControl.addEventListener('click', () => {
+      if (!isPlaying) {
+        audio.play()
+          .then(() => {
+            isPlaying = true;
+            audioControl.classList.remove('muted');
+          })
+          .catch(err => console.log("Không thể phát nhạc:", err));
+      } else {
+        audio.pause();
+        isPlaying = false;
+        audioControl.classList.add('muted');
+      }
+    });
+
+    // Game constants
+    const FLOWER_COUNT = 5;
+    const NORMAL_SIZE = 80;
+    const SELECTED_SIZE = 100;
+    const TRANSITION_DURATION = 1000;
+
+    // Flower coordinates
+    const coordinates = [
+      [400, 300], [600, 300], [800, 300],
+      [300, 400], [500, 400], [700, 400], [900, 400],
+      [250, 500], [450, 500], [650, 500], [850, 500], [950, 500],
+      [300, 600], [500, 600], [700, 600], [900, 600],
+      [400, 700], [600, 700], [800, 700]
+    ];
+
+    // Random flower types
+    const flowerTypes = coordinates.map(() => Math.floor(Math.random() * FLOWER_COUNT));
+
+    // Load images
+    const treeImage = new Image();
+    const transitionImage = new Image();
+    const flowerImages = [];
+
+    treeImage.src = 'tree.png';
+    transitionImage.src = 'qua.png';
+
+    for (let i = 0; i < FLOWER_COUNT; i++) {
+      const img = new Image();
+      img.src = `flower${i + 1}.png`;
+      flowerImages.push(img);
+    }
+
+    // Questions data
+    const questions = [
+    {
+    "question": "Ngày Quốc tế Phụ nữ 8/3 được tổ chức nhằm tôn vinh ai?",
+    "answers": ["Nam giới", "Phụ nữ", "Trẻ em", "Người cao tuổi"],
+    "correct": 1
+  },
+  {
+    "question": "Ngày Quốc tế Phụ nữ bắt nguồn từ quốc gia nào?",
+    "answers": ["Anh", "Pháp", "Mỹ", "Nga"],
+    "correct": 2
+  },
+  {
+    "question": "Ngày Quốc tế Phụ nữ chính thức được công nhận bởi tổ chức nào?",
+    "answers": ["Liên minh Châu Âu", "UNESCO", "Tổ chức Y tế Thế giới", "Liên Hợp Quốc"],
+    "correct": 3
+  },
+  {
+    "question": "Ngày Quốc tế Phụ nữ được tổ chức lần đầu tiên vào năm nào?",
+    "answers": ["1911", "1920", "1909", "1930"],
+    "correct": 2
+  },
+  {
+    "question": "Ý nghĩa chính của ngày 8/3 là gì?",
+    "answers": ["Tôn vinh phụ nữ và đấu tranh vì bình đẳng giới", "Tặng quà cho nam giới", "Kỷ niệm tình yêu đôi lứa", "Tổ chức các cuộc thi cho phụ nữ"],
+    "correct": 0
+  },
+  {
+    "question": "Hoa nào thường được tặng trong ngày 8/3?",
+    "answers": ["Hoa cúc", "Hoa hồng", "Hoa sen", "Hoa mai"],
+    "correct": 1
+  },
+  {
+    "question": "Màu sắc thường được liên kết với ngày Quốc tế Phụ nữ là gì?",
+    "answers": ["Đỏ", "Xanh", "Tím", "Vàng"],
+    "correct": 2
+  },
+  {
+    "question": "Ngày Quốc tế Phụ nữ có phải là ngày lễ chính thức ở Việt Nam không?",
+    "answers": ["Có", "Không", "Chỉ ở một số nơi", "Tùy từng năm"],
+    "correct": 0
+  },
+  {
+    "question": "Ai là người đầu tiên khởi xướng phong trào ngày Quốc tế Phụ nữ?",
+    "answers": ["Rosa Parks", "Angela Merkel", "Clara Zetkin", "Marie Curie"],
+    "correct": 2
+  },
+  {
+    "question": "Chủ đề của ngày Quốc tế Phụ nữ năm 2023 là gì?",
+    "answers": ["DigitALL: Đổi mới và công nghệ vì bình đẳng giới", "Phụ nữ và môi trường bền vững", "Vì một thế giới bình đẳng", "Hòa nhập và phát triển"],
+    "correct": 0
+  },
+  {
+    "question": "Ngày Quốc tế Phụ nữ tại Việt Nam được tổ chức từ năm nào?",
+    "answers": ["1960", "1946", "1975", "1954"],
+    "correct": 3
+  },
+  {
+    "question": "Phụ nữ thuộc tổ chức nào ở Việt Nam thường nhận được sự quan tâm trong ngày 8/3?",
+    "answers": ["Hội Liên hiệp Quốc tế", "Hội Liên hiệp Phụ nữ Việt Nam", "Hội Phụ nữ Đông Nam Á", "Hội Phụ nữ Quốc tế"],
+    "correct": 1
+  },
+  {
+    "question": "Ngày 8/3 có nguồn gốc từ cuộc đấu tranh của phụ nữ ngành nghề nào?",
+    "answers": ["Y tế", "Dệt may", "Giáo dục", "Nông nghiệp"],
+    "correct": 1
+  },
+  {
+    "question": "Ngày 8/3 còn gắn liền với sự kiện nào ở Việt Nam?",
+    "answers": ["Phong trào Bình dân", "Phong trào Đông Dương", "Khởi nghĩa Hai Bà Trưng", "Cách mạng tháng Tám"],
+    "correct": 2
+  },
+  {
+    "question": "Vào ngày 8/3, các hoạt động phổ biến nào thường được tổ chức?",
+    "answers": ["Chào cờ", "Diễu hành", "Tặng quà và hoa", "Thi đấu thể thao"],
+    "correct": 2
+  },
+  {
+    "question": "Ngày Quốc tế Phụ nữ được tổ chức trên toàn thế giới nhằm mục đích gì?",
+    "answers": ["Tôn vinh vai trò của phụ nữ", "Kỷ niệm các nhà khoa học nữ", "Cổ vũ nam giới", "Chúc mừng trẻ em"],
+    "correct": 0
+  },
+  {
+    "question": "Biểu tượng nào thường xuất hiện trong ngày 8/3?",
+    "answers": ["Ngọn nến", "Hoa", "Ánh sáng", "Trái tim"],
+    "correct": 1
+  },
+  {
+    "question": "Ngày Quốc tế Phụ nữ có phải là ngày lễ chính thức tại Mỹ không?",
+    "answers": ["Có", "Tùy từng năm", "Chỉ ở một số bang", "Không"],
+    "correct": 3
+  },
+  {
+    "question": "Ngày Quốc tế Phụ nữ tại Việt Nam thường gắn với hành động gì?",
+    "answers": ["Diễn thuyết", "Văn nghệ và thi đấu thể thao", "Tổ chức lễ hội", "Trao quà và gửi lời chúc"],
+    "correct": 3
+  }
+    ];
+
+    function drawFlowerNumber(x, y, number) {
+      ctx.save();
+      ctx.font = 'bold 24px Arial';
+      ctx.fillStyle = 'black';
+      ctx.strokeStyle = 'white';
+      ctx.lineWidth = 3;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.strokeText(number.toString(), x, y);
+      ctx.fillText(number.toString(), x, y);
+      ctx.restore();
+    }
+
+    function drawFlower(x, y, index, size, isGrayscale = false) {
+      const flowerType = flowerTypes[index];
+      const flowerImage = flowerImages[flowerType];
+      
+      ctx.save();
+      if (isGrayscale) {
+        ctx.filter = 'grayscale(100%)';
+      }
+      ctx.drawImage(flowerImage, x - size/2, y - size/2, size, size);
+      ctx.restore();
+      
+      drawFlowerNumber(x, y, index + 1);
+    }
+
+    function drawAll() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(treeImage, 0, 0, canvas.width, canvas.height);
+
+      coordinates.forEach((coord, index) => {
+        const [x, y] = coord;
+        
+        if (selectedFlowers.has(index)) {
+          const flowerState = selectedFlowers.get(index);
+          if (flowerState.isCorrect) {
+            // Draw fruit for correct answers
+            ctx.drawImage(transitionImage, x - NORMAL_SIZE/2, y - NORMAL_SIZE/2, NORMAL_SIZE, NORMAL_SIZE);
+          } else {
+            // Draw grayscale flower for incorrect answers
+            drawFlower(x, y, index, NORMAL_SIZE, true);
+          }
+        } else if (index === currentFlowerIndex) {
+          // Draw selected flower
+          drawFlower(x, y, index, SELECTED_SIZE);
+        } else {
+          // Draw normal flower
+          drawFlower(x, y, index, NORMAL_SIZE);
+        }
+      });
+    }
+
+    function showQuestion(index) {
+      if (selectedFlowers.has(index)) return;
+
+      currentFlowerIndex = index;
+      const questionData = questions[Math.floor(Math.random() * questions.length)];
+      questionElement.textContent = questionData.question;
+      answersElement.innerHTML = '';
+
+      questionData.answers.forEach((answer, idx) => {
+        const button = document.createElement('button');
+        button.textContent = answer;
+        button.className = 'answer-button';
+        button.onclick = () => checkAnswer(idx === questionData.correct);
+        answersElement.appendChild(button);
+      });
+
+      questionBox.style.display = 'block';
+      drawAll();
+    }
+
+    function checkAnswer(isCorrect) {
+      // Store the answer state
+      selectedFlowers.set(currentFlowerIndex, {
+        isCorrect: isCorrect
+      });
+
+      if (isCorrect) {
+        score += 10;
+        scoreElement.textContent = score;
+        completedTransitions.add(currentFlowerIndex);
+      }
+
+      currentFlowerIndex = null;
+      questionBox.style.display = 'none';
+      drawAll();
+    }
+
+    // Rewards data
+    const rewards = [
+      "🎉 Chúc mừng! Bạn được thưởng 100.000đ",
+      "🎁 Wow! Bạn nhận được một chiếc bút cao cấp",
+      "🧴 Xin chúc mừng! Bạn được tặng một gói dầu gội đầu",
+      "👏 Chúc mừng! Bạn được thưởng một phần quà bất ngờ",
+      "🎈 Tuyệt vời! Bạn nhận được một vé xem phim",
+      "🎊 Chúc mừng! Bạn được thưởng một voucher 50.000đ",
+      "📱 Wow! Bạn được tặng một ốp điện thoại",
+      "🎵 Xin chúc mừng! Bạn được tặng một tháng VIP Spotify",
+      "📚 Tuyệt vời! Bạn nhận được một cuốn sách hay",
+      "☕ Chúc mừng! Bạn được tặng một phiếu mua cafe"
+    ];
+
+    function showReward(index) {
+      const randomReward = rewards[Math.floor(Math.random() * rewards.length)];
+      
+      questionElement.textContent = randomReward;
+      answersElement.innerHTML = '';
+
+      const closeButton = document.createElement('button');
+      closeButton.textContent = 'Đóng';
+      closeButton.className = 'answer-button';
+      closeButton.onclick = () => {
+        questionBox.style.display = 'none';
+      };
+      answersElement.appendChild(closeButton);
+
+      questionBox.style.display = 'block';
+      claimedRewards.add(index);
+    }
+
+    // Event listener for canvas clicks
+    canvas.addEventListener('click', (event) => {
+    const rect = canvas.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+
+    coordinates.forEach((coord, index) => {
+        const distance = Math.sqrt(Math.pow(x - coord[0], 2) + Math.pow(y - coord[1], 2));
+        if (distance < NORMAL_SIZE / 2) {
+            if (completedTransitions.has(index) && !claimedRewards.has(index)) {
+                showReward(index);
+                // Bắn pháo giấy chúc mừng
+                confetti({
+                    particleCount: 500,
+                    spread: 70,
+                    origin: { x: x / canvas.width, y: y / canvas.height },
+                });
+            } else if (!selectedFlowers.has(index)) {
+                showQuestion(index);
+            }
+        }
+    });
+});
+
+    // Initial draw
+    let loadedImages = 0;
+    const totalImages = FLOWER_COUNT + 2;
+
+    function checkAllImagesLoaded() {
+      loadedImages++;
+      if (loadedImages === totalImages) {
+        drawAll();
+      }
+    }
+
+    treeImage.onload = checkAllImagesLoaded;
+    transitionImage.onload = checkAllImagesLoaded;
+    flowerImages.forEach(img => img.onload = checkAllImagesLoaded);
+
+    let transitions = new Map();
+
+    function drawTransitioningFlower(x, y, index, size, progress, isCorrect) {
+    if (progress < 1) {
+        ctx.save();
+        if (isCorrect) {
+            ctx.globalAlpha = 1 - progress;
+            const flowerType = flowerTypes[index];
+            const flowerImage = flowerImages[flowerType];
+            ctx.drawImage(flowerImage, x - size / 2, y - size / 2, size, size);
+
+            ctx.globalAlpha = progress;
+            ctx.drawImage(transitionImage, x - size / 2, y - size / 2, size, size);
+        } else {
+            ctx.filter = `grayscale(${progress * 100}%)`;
+            const flowerType = flowerTypes[index];
+            const flowerImage = flowerImages[flowerType];
+            ctx.drawImage(flowerImage, x - size / 2, y - size / 2, size, size);
+
+            // Phát nhạc khi hoa chuyển sang màu đen
+            if (!completedTransitions.has(index)) {
+                const sadAudio = document.getElementById('sadAudio');
+                sadAudio.currentTime = 0; // Đặt lại từ đầu
+                sadAudio.play().catch(err => {
+                    console.error("Không thể phát nhạc: ", err);
+                });
+            }
+        }
+        ctx.restore();
+    } else {
+        if (isCorrect) {
+            if (!completedTransitions.has(index)) {
+                const congratsAudio = document.getElementById('congratsAudio');
+                congratsAudio.currentTime = 0;
+                congratsAudio.play().catch(err => {
+                    console.error("Không thể phát nhạc: ", err);
+                });
+                completedTransitions.add(index);
+            }
+            ctx.drawImage(transitionImage, x - size / 2, y - size / 2, size, size);
+        } else {
+            drawFlower(x, y, index, size, true);
+        }
+    }
+    drawFlowerNumber(x, y, index + 1);
+}
+
+
+
+
+function drawAll() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(treeImage, 0, 0, canvas.width, canvas.height);
+
+  coordinates.forEach((coord, index) => {
+    const [x, y] = coord;
+    
+    if (transitions.has(index)) {
+      const transition = transitions.get(index);
+      const elapsed = Date.now() - transition.startTime;
+      const progress = Math.min(elapsed / TRANSITION_DURATION, 1);
+      
+      drawTransitioningFlower(x, y, index, NORMAL_SIZE, progress, transition.isCorrect);
+      
+      if (progress === 1) {
+        if (transition.isCorrect) {
+          completedTransitions.add(index);
+        }
+        transitions.delete(index);
+      }
+    } else if (selectedFlowers.has(index)) {
+      const flowerState = selectedFlowers.get(index);
+      if (flowerState.isCorrect) {
+        ctx.drawImage(transitionImage, x - NORMAL_SIZE/2, y - NORMAL_SIZE/2, NORMAL_SIZE, NORMAL_SIZE);
+      } else {
+        drawFlower(x, y, index, NORMAL_SIZE, true);
+      }
+    } else if (index === currentFlowerIndex) {
+      drawFlower(x, y, index, SELECTED_SIZE);
+    } else {
+      drawFlower(x, y, index, NORMAL_SIZE);
+    }
+  });
+  
+
+  // Tiếp tục animation nếu còn transition
+  if (transitions.size > 0) {
+    requestAnimationFrame(drawAll);
+  }
+}
+
+function checkAnswer(isCorrect) {
+  // Lưu trạng thái và bắt đầu transition
+  selectedFlowers.set(currentFlowerIndex, {
+    isCorrect: isCorrect
+  });
+
+  transitions.set(currentFlowerIndex, {
+    startTime: Date.now(),
+    isCorrect: isCorrect
+  });
+
+  if (isCorrect) {
+    score += 10;
+    scoreElement.textContent = score;
+  }
+
+  currentFlowerIndex = null;
+  questionBox.style.display = 'none';
+  
+  // Khởi động animation
+  requestAnimationFrame(drawAll);
+}
+  </script>
+  
+</body>
+
+</html>
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+
+
